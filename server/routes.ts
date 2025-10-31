@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import "express-session";
 import { storage } from "./storage";
 import { insertCartItemSchema, insertOrderSchema, type Product, type CartItem } from "@shared/schema";
 
