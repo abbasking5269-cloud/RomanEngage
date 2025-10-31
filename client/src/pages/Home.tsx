@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import Hero from "@/components/Hero";
 import ProductCard from "@/components/ProductCard";
@@ -7,79 +8,21 @@ import ValueProposition from "@/components/ValueProposition";
 import Footer from "@/components/Footer";
 import CartDrawer from "@/components/CartDrawer";
 import ThemeToggle from "@/components/ThemeToggle";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import type { Product } from "@shared/schema";
 
-import watchImage from "@assets/generated_images/Premium_watch_product_62803812.png";
-import backpackImage from "@assets/generated_images/Modern_backpack_product_8f124f1a.png";
-import headphonesImage from "@assets/generated_images/Premium_headphones_product_ff99da80.png";
-import sunglassesImage from "@assets/generated_images/Designer_sunglasses_product_c6ff1ce7.png";
 import techCollectionImage from "@assets/generated_images/Tech_accessories_collection_cae110dc.png";
 import fashionCollectionImage from "@assets/generated_images/Fashion_accessories_collection_f7ed77f3.png";
 import homeOfficeImage from "@assets/generated_images/Home_office_collection_61aadf59.png";
 
-interface CartItem {
+interface CartItemWithProduct {
   id: string;
-  name: string;
-  price: number;
+  productId: string;
   quantity: number;
-  image: string;
+  sessionId: string;
+  product?: Product;
 }
-
-const products = [
-  {
-    id: "watch-1",
-    name: "Premium Chronograph Watch",
-    price: 299,
-    originalPrice: 399,
-    image: watchImage,
-    badge: "Sale" as const,
-  },
-  {
-    id: "backpack-1",
-    name: "Modern Minimalist Backpack",
-    price: 89,
-    image: backpackImage,
-    badge: "New" as const,
-  },
-  {
-    id: "headphones-1",
-    name: "Wireless Noise-Canceling Headphones",
-    price: 249,
-    image: headphonesImage,
-  },
-  {
-    id: "sunglasses-1",
-    name: "Designer Sunglasses",
-    price: 159,
-    originalPrice: 199,
-    image: sunglassesImage,
-    badge: "Sale" as const,
-  },
-  {
-    id: "watch-2",
-    name: "Classic Leather Watch",
-    price: 279,
-    image: watchImage,
-  },
-  {
-    id: "backpack-2",
-    name: "Travel Backpack Pro",
-    price: 129,
-    image: backpackImage,
-    badge: "New" as const,
-  },
-  {
-    id: "headphones-2",
-    name: "Studio Headphones",
-    price: 349,
-    image: headphonesImage,
-  },
-  {
-    id: "sunglasses-2",
-    name: "Sport Sunglasses",
-    price: 129,
-    image: sunglassesImage,
-  },
-];
 
 const collections = [
   {
@@ -100,46 +43,74 @@ const collections = [
 ];
 
 export default function Home() {
+  const { toast } = useToast();
   const [cartOpen, setCartOpen] = useState(false);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
 
-  const handleAddToCart = (productId: string) => {
-    const product = products.find((p) => p.id === productId);
-    if (!product) return;
+  const { data: products = [], isLoading: productsLoading } = useQuery<Product[]>({
+    queryKey: ["/api/products"],
+  });
 
-    setCartItems((prevItems) => {
-      const existingItem = prevItems.find((item) => item.id === productId);
-      if (existingItem) {
-        return prevItems.map((item) =>
-          item.id === productId
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
-      }
-      return [
-        ...prevItems,
-        {
-          id: product.id,
-          name: product.name,
-          price: product.price,
-          quantity: 1,
-          image: product.image,
-        },
-      ];
-    });
+  const { data: cartData = [], refetch: refetchCart } = useQuery<CartItemWithProduct[]>({
+    queryKey: ["/api/cart"],
+  });
+
+  const handleAddToCart = async (productId: string) => {
+    try {
+      await apiRequest("POST", "/api/cart", {
+        productId,
+        quantity: 1
+      });
+      
+      await refetchCart();
+      
+      toast({
+        title: "Added to cart",
+        description: "Product has been added to your cart",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to add product to cart",
+        variant: "destructive"
+      });
+    }
   };
 
-  const handleUpdateQuantity = (id: string, quantity: number) => {
-    setCartItems((prevItems) =>
-      prevItems.map((item) =>
-        item.id === id ? { ...item, quantity } : item
-      )
-    );
+  const handleUpdateQuantity = async (id: string, quantity: number) => {
+    try {
+      await apiRequest("PATCH", `/api/cart/${id}`, { quantity });
+      
+      await refetchCart();
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to update quantity",
+        variant: "destructive"
+      });
+    }
   };
 
-  const handleRemoveItem = (id: string) => {
-    setCartItems((prevItems) => prevItems.filter((item) => item.id !== id));
+  const handleRemoveItem = async (id: string) => {
+    try {
+      await apiRequest("DELETE", `/api/cart/${id}`);
+      
+      await refetchCart();
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to remove item",
+        variant: "destructive"
+      });
+    }
   };
+
+  const cartItems = cartData.map(item => ({
+    id: item.id,
+    name: item.product?.name || "",
+    price: parseFloat(item.product?.price || "0"),
+    quantity: item.quantity,
+    image: item.product?.image || ""
+  }));
 
   const cartItemCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -190,15 +161,26 @@ export default function Home() {
                 View All
               </button>
             </div>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {products.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  {...product}
-                  onAddToCart={handleAddToCart}
-                />
-              ))}
-            </div>
+            {productsLoading ? (
+              <div className="text-center py-12">
+                <p className="text-muted-foreground">Loading products...</p>
+              </div>
+            ) : (
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {products.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    id={product.id}
+                    name={product.name}
+                    price={parseFloat(product.price)}
+                    originalPrice={product.originalPrice ? parseFloat(product.originalPrice) : undefined}
+                    image={product.image}
+                    badge={product.badge as "Sale" | "New" | undefined}
+                    onAddToCart={handleAddToCart}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
